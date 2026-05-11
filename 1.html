@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>WebGIS Tìm Kiếm Bệnh Viện</title>
+
+  <!-- Liên kết CSS của Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      font-family: Arial, sans-serif;
+    }
+
+    #map {
+      width: 100%;
+      height: 100vh;
+    }
+
+    #search-container {
+      position: absolute;
+      top: 10px;
+      left: 55px;
+      z-index: 1000;
+      background: white;
+      padding: 10px;
+      border-radius: 6px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+      width: 310px;
+    }
+
+    #hospital-name {
+      width: 210px;
+      padding: 7px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+    }
+
+    #search-container button {
+      padding: 7px 10px;
+      border: none;
+      background: #1976d2;
+      color: white;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    #search-container button:hover {
+      background: #0d47a1;
+    }
+
+    #result-list {
+      margin-top: 8px;
+      max-height: 180px;
+      overflow-y: auto;
+      font-size: 14px;
+    }
+
+    .result-item {
+      padding: 6px;
+      border-bottom: 1px solid #eee;
+      cursor: pointer;
+    }
+
+    .result-item:hover {
+      background: #f1f1f1;
+    }
+
+    .hospital-title {
+      font-weight: bold;
+      color: #1976d2;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="map"></div>
+
+  <div id="search-container">
+    <input
+      type="text"
+      id="hospital-name"
+      placeholder="Nhập tên bệnh viện..."
+      onkeydown="handleEnter(event)"
+    />
+    <button onclick="searchHospital()">Tìm</button>
+    <div id="result-list"></div>
+  </div>
+
+  <!-- Liên kết JS của Leaflet -->
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+  <script>
+    // ==============================
+    // 1. CẤU HÌNH GEO-SERVER
+    // ==============================
+    const geoserverUrl = "http://localhost:8080/geoserver/webgis";  // Đổi theo URL GeoServer của bạn
+    const workspace = "webgis"; // Đổi theo workspace của bạn
+    const layerName = "benh_vien"; // Tên layer bệnh viện trong GeoServer
+    const fullLayerName = workspace + ":" + layerName;
+    const hospitalNameField = "name"; // Tên trường của bệnh viện trong GeoServer
+
+    // ==============================
+    // 2. KHỞI TẠO BẢN ĐỒ
+    // ==============================
+    const map = L.map("map").setView([10.7551268, 106.670238], 11);
+
+    const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "© OpenStreetMap"
+    }).addTo(map);
+
+    // ==============================
+    // 3. LOAD DỮ LIỆU WFS GEOJSON
+    // ==============================
+    let hospitalLayer;
+    let allHospitals = [];
+    let selectedHospitalMarker = null;
+
+    const hospitalIcon = L.icon({
+      iconUrl: "https://cdn-icons-png.flaticon.com/512/684/684908.png",
+      iconSize: [28, 28],
+      iconAnchor: [14, 28],
+      popupAnchor: [0, -28]
+    });
+
+    async function loadHospitalData() {
+      const wfsUrl =
+        geoserverUrl +
+        "/ows?service=WFS" +
+        "&version=1.0.0" +
+        "&request=GetFeature" +
+        "&typeName=" + encodeURIComponent(fullLayerName) +
+        "&outputFormat=application/json";
+
+      try {
+        const response = await fetch(wfsUrl);
+
+        if (!response.ok) {
+          throw new Error("Không thể tải dữ liệu WFS từ GeoServer");
+        }
+
+        const data = await response.json();
+        allHospitals = data.features || [];
+
+        hospitalLayer = L.geoJSON(data, {
+          pointToLayer: function(feature, latlng) {
+            return L.marker(latlng, { icon: hospitalIcon });
+          },
+          onEachFeature: function(feature, layer) {
+            const props = feature.properties || {};
+            const name = props[hospitalNameField] || "Chưa có tên bệnh viện";
+
+            layer.bindPopup(createPopupContent(props));
+          }
+        }).addTo(map);
+
+        console.log("Đã load dữ liệu bệnh viện:", allHospitals);
+      } catch (error) {
+        console.error(error);
+        alert("Không tải được dữ liệu WFS. Kiểm tra lại GeoServer, tên layer hoặc CORS.");
+      }
+    }
+
+    function createPopupContent(props) {
+      const name = props[hospitalNameField] || "Chưa có tên bệnh viện";
+
+      let html = `
+        <div>
+          <div class="hospital-title">${name}</div>
+      `;
+
+      for (const key in props) {
+        if (props[key] !== null && props[key] !== undefined) {
+          html += `<div><b>${key}:</b> ${props[key]}</div>`;
+        }
+      }
+
+      html += `</div>`;
+      return html;
+    }
+
+    loadHospitalData(); // Gọi hàm tải dữ liệu bệnh viện
+
+    // ==============================
+    // 4. TÌM KIẾM BỆNH VIỆN
+    // ==============================
+
+    function searchHospital() {
+      const keyword = document.getElementById("hospital-name").value.trim().toLowerCase();
+      const resultList = document.getElementById("result-list");
+      resultList.innerHTML = "";
+
+      if (!keyword) {
+        alert("Vui lòng nhập tên bệnh viện");
+        return;
+      }
+
+      const results = allHospitals.filter(function(feature) {
+        const props = feature.properties || {};
+        const name = String(props[hospitalNameField] || "").toLowerCase();
+        return name.includes(keyword);
+      });
+
+      if (results.length === 0) {
+        resultList.innerHTML = "<div class='result-item'>Không tìm thấy bệnh viện</div>";
+        return;
+      }
+
+      results.forEach(function(feature) {
+        const props = feature.properties || {};
+        const name = props[hospitalNameField] || "Chưa có tên bệnh viện";
+
+        const item = document.createElement("div");
+        item.className = "result-item";
+        item.innerHTML = `<div class="hospital-title">${name}</div>`;
+
+        item.onclick = function() {
+          zoomToHospital(feature);
+        };
+
+        resultList.appendChild(item);
+      });
+
+      zoomToHospital(results[0]);
+    }
+
+    function zoomToHospital(feature) {
+      if (!feature.geometry) return;
+
+      let latlng;
+      if (feature.geometry.type === "Point") {
+        const coordinates = feature.geometry.coordinates;
+        latlng = L.latLng(coordinates[1], coordinates[0]);
+      } else {
+        const tempLayer = L.geoJSON(feature);
+        latlng = tempLayer.getBounds().getCenter();
+      }
+
+      map.setView(latlng, 16);
+
+      if (selectedHospitalMarker) {
+        map.removeLayer(selectedHospitalMarker);
+      }
+
+      selectedHospitalMarker = L.marker(latlng, { icon: hospitalIcon }).addTo(map);
+      selectedHospitalMarker
+        .bindPopup(createPopupContent(feature.properties || {}))
+        .openPopup();
+    }
+
+    function handleEnter(event) {
+      if (event.key === "Enter") {
+        searchHospital();
+      }
+    }
+  </script>
+</body>
+</html>

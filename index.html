@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>WebGIS Bệnh Viện</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-control-search/dist/leaflet-search.css" />
+  <link rel="stylesheet" href="https://code.jquery.com/ui/1.12.1/themes/base/jquery-ui.css"> <!-- Thêm CSS của jQuery UI -->
+
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+    }
+
+    #map {
+      width: 100%;
+      height: 100vh;
+    }
+
+    /* Style cho nút tìm kiếm */
+    #search-container {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 1000;
+      background-color: white;
+      padding: 10px;
+      border-radius: 5px;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+    }
+
+    #search-container input {
+      width: 200px;
+      padding: 5px;
+    }
+
+    #search-container button {
+      padding: 6px 12px;
+      margin-left: 5px;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="map"></div>
+
+  <!-- Nút và ô nhập tìm kiếm bệnh viện -->
+  <div id="search-container">
+    <input type="text" id="hospital-name" placeholder="Nhập tên bệnh viện" />
+    <button onclick="searchHospital()">Tìm kiếm</button>
+  </div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.js"></script>
+  <script src="https://unpkg.com/leaflet-control-search/dist/leaflet-search.js"></script>
+  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+  <script src="https://code.jquery.com/ui/1.12.1/jquery-ui.min.js"></script> <!-- Thêm jQuery UI -->
+
+  <script>
+    // Khởi tạo bản đồ, set vị trí TP.HCM
+    var map = L.map('map').setView([10.7551268, 106.670238], 11);
+
+    // Bản đồ nền OpenStreetMap
+    var osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    // Layer WMS từ GeoServer
+    var hospitalWMS = L.tileLayer.wms('http://localhost:8080/geoserver/webgis/wms', {
+      layers: 'webgis:export (1)',   // chú ý đúng tên layer
+      format: 'image/png',
+      transparent: true,
+      version: '1.1.1',
+      styles: '',
+      opacity: 1
+    }).addTo(map);
+
+    // Zoom đúng vùng dữ liệu của bạn
+    map.fitBounds([
+      [10.3218152, 106.3056977],
+      [11.2892008, 107.0952593]
+    ]);
+
+    // Thêm control bật/tắt layer
+    L.control.layers(
+      {
+        "OpenStreetMap": osm
+      },
+      {
+        "Bệnh viện GeoServer": hospitalWMS
+      }
+    ).addTo(map);
+
+    // Tạo đường đi ngắn nhất giữa 2 điểm (ví dụ)
+    var control = L.Routing.control({
+      waypoints: [
+        L.latLng(10.8231, 106.6297),  // Điểm xuất phát (TP.HCM)
+        L.latLng(10.2899, 106.0197)   // Điểm đến (Bệnh viện)
+      ],
+      routeWhileDragging: true
+    }).addTo(map);
+
+    // Zoom vào phạm vi của các điểm và tuyến đường
+    map.fitBounds(control.getBounds());
+
+    // Thêm nút tìm đường khi người dùng click vào bản đồ
+    map.on('click', function(e) {
+      var latLng = e.latlng;
+      var waypoints = control.getWaypoints();
+      if (waypoints.length == 0) {
+        control.spliceWaypoints(control.getWaypoints().length, 0, latLng);
+      } else {
+        control.setWaypoints([waypoints[0], latLng]);
+      }
+    });
+
+    // Cập nhật định tuyến khi điểm thay đổi
+    control.on('routesfound', function(e) {
+      var routes = e.routes;
+      var summary = routes[0].summary;
+      alert("Khoảng cách: " + summary.totalDistance + "m, Thời gian: " + summary.totalTime / 60 + " phút");
+    });
+
+    // Gợi ý từ khóa tìm kiếm bệnh viện (autocomplete)
+    var hospitals = [
+      "Bệnh viện Chợ Rẫy",
+      "Bệnh viện Đa khoa TP.HCM",
+      "Bệnh viện Nhân Dân 115",
+      "Bệnh viện Đại học Y Dược TP.HCM",
+      "Bệnh viện 115"
+    ]; // Đây là danh sách các bệnh viện bạn có thể thay đổi theo dữ liệu thực tế của mình
+
+    // Cài đặt autocomplete cho ô tìm kiếm
+    $(function() {
+      $("#hospital-name").autocomplete({
+        source: hospitals // Danh sách gợi ý
+      });
+    });
+
+    // Hàm tìm kiếm bệnh viện
+    function searchHospital() {
+      var hospitalName = document.getElementById('hospital-name').value.trim();
+      if (hospitalName) {
+        var searchControl = new L.Control.Search({
+          layer: hospitalWMS,
+          initial: false,
+          zoom: 12,
+          marker: true,  // Hiển thị marker cho kết quả tìm kiếm
+          propertyName: 'name',  // Tìm kiếm theo tên bệnh viện (đảm bảo cột này có trong dữ liệu của bạn)
+          textPlaceholder: 'Tìm kiếm bệnh viện...',
+          moveToLocation: function(latlng, title, map) {
+            map.setView(latlng, 12);  // Di chuyển đến vị trí tìm được
+          }
+        });
+
+        map.addControl(searchControl);
+
+        // Tìm kiếm bệnh viện theo tên đã nhập
+        searchControl.search(hospitalName);
+      } else {
+        alert('Vui lòng nhập tên bệnh viện');
+      }
+    }
+  </script>
+</body>
+</html>
