@@ -70,15 +70,13 @@
       attribution: '© OpenStreetMap'
     }).addTo(map);
 
-    // Layer WMS từ GeoServer
-    var hospitalWMS = L.tileLayer.wms('http://localhost:8080/geoserver/webgis/wms', {
-      layers: 'webgis:export (1)',   // chú ý đúng tên layer
-      format: 'image/png',
-      transparent: true,
-      version: '1.1.1',
-      styles: '',
-      opacity: 1
-    }).addTo(map);
+    // Tải GeoJSON từ GitHub
+    fetch('https://raw.githubusercontent.com/nguyenquocbao12005-lang/my_wensite/master/export%20(1).geojson')
+      .then(response => response.json())
+      .then(data => {
+        // Hiển thị GeoJSON lên bản đồ
+        L.geoJSON(data).addTo(map);
+      });
 
     // Zoom đúng vùng dữ liệu của bạn
     map.fitBounds([
@@ -90,9 +88,6 @@
     L.control.layers(
       {
         "OpenStreetMap": osm
-      },
-      {
-        "Bệnh viện GeoServer": hospitalWMS
       }
     ).addTo(map);
 
